@@ -1,43 +1,44 @@
 #include "config.h"
+#include "uart.h"
+#include "hcsr04.h"
+#include "fan.h"
+#include "pid.h"
 #include <util/delay.h>
-#include "fan_l298n.h"
-#include "servo_s4303r.h"
+#include <stdint.h>
 
 int main(void) {
-    /* 1. Trava o SM-S4303R imediatamente em 1500 us (neutro) e desliga a ventoinha */
-    servo_init();
+    PID_Controlador pid;
+
+    uart_init();
+    hcsr04_init();
     fan_init();
 
+    /* Inicializa o PID com saida limitada entre 0% e 100% de PWM */
+    pid_inicializar(&pid, PID_KP, PID_KI, PID_KD, PID_SETPOINT_CM, 0.0f, 100.0f);
+
+    uart_enviar_texto("Dist(cm) | Alvo(cm) | PWM(%)\r\n");
+
     while (1) {
-        /* Pausa inicial com atuadores em repouso */
-        fan_stop();
-        servo_stop();
-        _delay_ms(2000);
+        float distancia_cm = hcsr04_ler_cm();
 
-        /* Kickstart em 100% por 800 ms para vencer a inercia da ventoinha */
-        fan_set_speed_percent(100);
-        _delay_ms(800);
+        if (distancia_cm > 0.0f && distancia_cm < 100.0f) {
+            /* Calcula nova velocidade da ventoinha a partir da distancia */
+            float pwm_calculado = pid_calcular(&pid, distancia_cm, LOOP_DT_SEGUNDOS);
 
-        /* Rampa de teste do fluxo de ar da ventoinha */
-        fan_set_speed_percent(40);
-        _delay_ms(3000);
+            fan_definir_velocidade((uint8_t)pwm_calculado);
 
-        fan_set_speed_percent(60);
-        _delay_ms(3000);
+            /* Exibe telemetria no Monitor Serial */
+            uart_enviar_float(distancia_cm);
+            uart_enviar_texto("    | ");
+            uart_enviar_float(pid.setpoint);
+            uart_enviar_texto("    | ");
+            uart_enviar_float(pwm_calculado);
+            uart_enviar_texto("\r\n");
+        } else {
+            uart_enviar_texto("Leitura fora de faixa\r\n");
+        }
 
-        fan_set_speed_percent(80);
-        _delay_ms(3000);
-
-        /* Pulso suave de inclinacao da maquete com a ventoinha em regime (80%).
-         * Comente as linhas abaixo caso queira testar apenas a ventoinha isolada. */
-        servo_tilt_pulse(30, 400);
-        _delay_ms(2000);
-        servo_tilt_pulse(-30, 400);
-        _delay_ms(2000);
-
-        /* Potencia maxima da ventoinha antes de reiniciar o ciclo */
-        fan_set_speed_percent(100);
-        _delay_ms(3000);
+        _delay_ms(LOOP_DT_MS);
     }
 
     return 0;
