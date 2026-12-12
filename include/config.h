@@ -45,6 +45,16 @@
 #define BTN_DIR_PIN             PD5     /* Pino Digital 5 (pull-up interno) */
 
 /* =========================================================================
+ * Mapeamento de Pinos - Encoder Rotativo (PORTC: A0, A1, A2)
+ * ========================================================================= */
+#define ENC_DDR                 DDRC
+#define ENC_PORT                PORTC
+#define ENC_PIN_REG             PINC
+#define ENC_CLK_PIN             PC0     /* Pino Analogico A0 (PCINT8) */
+#define ENC_DT_PIN              PC1     /* Pino Analogico A1 (PCINT9) */
+#define ENC_SW_PIN              PC2     /* Pino Analogico A2 (Botao SEL/EDIT) */
+
+/* =========================================================================
  * Parametros Calibrados do PID para o Angulo Inclinado
  * ========================================================================= */
 #define PID_SETPOINT_CM         15.0f   /* Referencia no meio do tunel */
@@ -55,5 +65,6 @@
 
 #define LOOP_DT_MS              25U     /* 40 Hz */
 #define LOOP_DT_SEGUNDOS        0.025f
+#define LCD_DIVISOR_CICLOS      4U      /* Atualiza LCD a cada 100 ms (10 Hz) */
 
 #endif /* CONFIG_H */

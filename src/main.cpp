@@ -4,17 +4,19 @@
 #include "fan.h"
 #include "pid.h"
 #include "servo.h"
+#include "i2c.h"
+#include "lcd_i2c.h"
+#include "encoder.h"
+#include <avr/interrupt.h>
 #include <util/delay.h>
 #include <stdint.h>
 
 static void botoes_init(void) {
-    /* Configura D3 e D5 como entrada e ativa os resistores pull-up internos */
     BTN_DDR &= ~((1 << BTN_ESQ_PIN) | (1 << BTN_DIR_PIN));
     BTN_PORT |= (1 << BTN_ESQ_PIN) | (1 << BTN_DIR_PIN);
 }
 
 static Servo_Direcao botoes_ler_direcao(void) {
-    /* Nivel logico 0 significa botao pressionado (fechado para GND) */
     uint8_t esq = !(BTN_PIN_REG & (1 << BTN_ESQ_PIN));
     uint8_t dir = !(BTN_PIN_REG & (1 << BTN_DIR_PIN));
 
@@ -29,6 +31,7 @@ static Servo_Direcao botoes_ler_direcao(void) {
 
 int main(void) {
     PID_Controlador pid;
+    uint8_t contador_lcd = 0;
 
     uart_init();
     hcsr04_init();
@@ -36,16 +39,42 @@ int main(void) {
     servo_init();
     botoes_init();
 
+    inicializar_i2c();
+    LCD_Config();
+    encoder_init(PID_KP, PID_KI, PID_KD);
+
     pid_inicializar(&pid, PID_KP, PID_KI, PID_KD, PID_SETPOINT_CM, 0.0f, 100.0f);
 
-    uart_enviar_texto("Dist(cm) | Alvo(cm) | PWM(%) | Servo\r\n");
+    /* Exibe os ganhos iniciais no LCD logo ao ligar */
+    imprime_pid(pid.kp, pid.ki, pid.kd, encoder_obter_selecionado(), encoder_esta_editando());
+
+    /* Habilita interrupcoes globais para o encoder rotativo */
+    sei();
+
+    uart_enviar_texto("Dist(cm) | Alvo(cm) | PWM(%) | Kp   | Ki   | Kd   | Servo\r\n");
 
     while (1) {
-        /* 1. Controle manual do servo via push buttons */
+        /* 1. Processa navegacao/edicao de Kp, Ki, Kd pelo encoder */
+        if (encoder_processar()) {
+            ler_ganhos_seguros(&pid.kp, &pid.ki, &pid.kd);
+            if (pid.ki == 0.0f) {
+                pid.integral = 0.0f;
+            }
+        }
+
+        /* 2. Atualiza display LCD a cada 100 ms (4 * 25 ms) */
+        if (++contador_lcd >= LCD_DIVISOR_CICLOS) {
+            contador_lcd = 0;
+            imprime_pid(pid.kp, pid.ki, pid.kd,
+                        encoder_obter_selecionado(),
+                        encoder_esta_editando());
+        }
+
+        /* 3. Controle manual da inclinacao via push buttons */
         Servo_Direcao dir_servo = botoes_ler_direcao();
         servo_mover(dir_servo);
 
-        /* 2. Controle PID da bolinha */
+        /* 4. Controle PID da bolinha */
         float distancia_cm = hcsr04_ler_cm();
 
         if (distancia_cm > 0.0f && distancia_cm < 100.0f) {
@@ -58,6 +87,12 @@ int main(void) {
             uart_enviar_texto("    | ");
             uart_enviar_float(pwm_calculado);
             uart_enviar_texto("  | ");
+            uart_enviar_float(pid.kp);
+            uart_enviar_texto(" | ");
+            uart_enviar_float(pid.ki);
+            uart_enviar_texto(" | ");
+            uart_enviar_float(pid.kd);
+            uart_enviar_texto(" | ");
 
             if (dir_servo == SERVO_ESQUERDA) {
                 uart_enviar_texto("ESQ\r\n");
