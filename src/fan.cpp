@@ -1,33 +1,37 @@
 #include "config.h"
 #include "fan.h"
+#include <avr/io.h>
 
 void fan_init(void) {
-    /* Configura IN1 (D2), IN2 (D4) e ENA (D6 / OC0A) como saida */
-    FAN_DDR |= (1 << FAN_IN1_PIN) | (1 << FAN_IN2_PIN) | (1 << FAN_ENA_PIN);
+    /* Configura D3 (OC2B) como saida PWM e D2 como controle de corte de energia */
+    FAN_PWM_DDR |= (1 << FAN_PWM_PIN);
+    FAN_PWR_DDR |= (1 << FAN_PWR_PIN);
+    FAN_PWR_PORT &= ~(1 << FAN_PWR_PIN);
 
-    /* Define sentido de rotacao para soprar dentro do tunel (IN1 = 1, IN2 = 0) */
-    FAN_PORT |= (1 << FAN_IN1_PIN);
-    FAN_PORT &= ~(1 << FAN_IN2_PIN);
-
-    /* Timer0 no Modo 3 (Fast PWM 8-bit, TOP = 0xFF):
-     * - COM0A1: PWM nao-invertido no pino D6 (OC0A)
-     * - WGM01:0 = 11: Fast PWM ate 255
-     * - CS01: Prescaler = 8 (~7,8 kHz)
+    /* Timer2 no Modo 7 (Fast PWM com TOP = OCR2A):
+     * - COM2B1: PWM nao-invertido no pino D3 (OC2B)
+     * - WGM22:0 = 111: Fast PWM ate OCR2A
+     * - CS21: Prescaler = 8 (2 MHz) -> OCR2A = 79 gera exatos 25,0 kHz
      */
-    OCR0A  = 0;
-    TCCR0A = (1 << COM0A1) | (1 << WGM01) | (1 << WGM00);
-    TCCR0B = (1 << CS01);
+    OCR2A = TIMER2_TOP_25KHZ;
+    OCR2B = 0;
+    TCCR2A = (1 << COM2B1) | (1 << WGM21) | (1 << WGM20);
+    TCCR2B = (1 << WGM22) | (1 << CS21);
 }
 
-void fan_parar(void) {
-    OCR0A = 0;
-}
-
-void fan_definir_velocidade(uint8_t porcentagem) {
-    if (porcentagem > 100U) {
-        porcentagem = 100U;
+void fan_definir_velocidade(uint8_t percentual) {
+    if (percentual > 100U) {
+        percentual = 100U;
     }
 
-    /* Mapeia 0..100% para 0..255 (resolucao completa de 8 bits do OCR0A) */
-    OCR0A = (uint8_t)(((uint16_t)porcentagem * 255U) / 100U);
+    /* Se o PID pedir <= 2%, corta o MOSFET de 12V para parar a helice de verdade */
+    if (percentual <= 2U) {
+        FAN_PWR_PORT &= ~(1 << FAN_PWR_PIN);
+        OCR2B = 0;
+        return;
+    }
+
+    /* Energiza a ventoinha e aplica o ciclo de trabalho proporcional (0..79) */
+    FAN_PWR_PORT |= (1 << FAN_PWR_PIN);
+    OCR2B = (uint8_t)(((uint16_t)percentual * TIMER2_TOP_25KHZ) / 100U);
 }
