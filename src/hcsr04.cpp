@@ -14,14 +14,20 @@ static float mediana_de_tres(float a, float b, float c) {
     return c;
 }
 
+static uint16_t ticks_decorridos(uint16_t inicio, uint16_t atual) {
+    if (atual >= inicio) {
+        return atual - inicio;
+    }
+    return (TIMER1_TOP_50HZ - inicio) + atual + 1U;
+}
+
 void hcsr04_init(void) {
     SENSOR_DDR |= (1 << SENSOR_TRIG_PIN);
     SENSOR_DDR &= ~(1 << SENSOR_ECHO_PIN);
     SENSOR_PORT &= ~(1 << SENSOR_TRIG_PIN);
 
-    /* Timer1 livre com prescaler = 8 (1 tick = 0,5 us a 16 MHz) */
-    TCCR1A = 0;
-    TCCR1B = (1 << CS11);
+    /* Garante prescaler = 8 (1 tick = 0,5 us); o modo PWM 50 Hz e configurado em servo_init() */
+    TCCR1B |= (1 << CS11);
 }
 
 static float hcsr04_disparo_unico_cm(void) {
@@ -29,17 +35,19 @@ static float hcsr04_disparo_unico_cm(void) {
     _delay_us(10);
     SENSOR_PORT &= ~(1 << SENSOR_TRIG_PIN);
 
-    TCNT1 = 0;
+    /* Timeout de 10000 ticks (5 ms) sem zerar TCNT1 */
+    uint16_t t_inicio = TCNT1;
     while (!(SENSOR_PIN_REG & (1 << SENSOR_ECHO_PIN))) {
-        if (TCNT1 > 50000U) return -1.0f;
+        if (ticks_decorridos(t_inicio, TCNT1) > 10000U) return -1.0f;
     }
 
-    TCNT1 = 0;
+    t_inicio = TCNT1;
     while (SENSOR_PIN_REG & (1 << SENSOR_ECHO_PIN)) {
-        if (TCNT1 > 50000U) return -1.0f;
+        if (ticks_decorridos(t_inicio, TCNT1) > 10000U) return -1.0f;
     }
 
-    return (float)TCNT1 / 116.0f;
+    uint16_t duracao_ticks = ticks_decorridos(t_inicio, TCNT1);
+    return (float)duracao_ticks / 116.0f;
 }
 
 float hcsr04_ler_cm(void) {
@@ -65,7 +73,6 @@ float hcsr04_ler_cm(void) {
     hist_leituras[indice_hist] = leitura;
     indice_hist = (indice_hist + 1U) % 3U;
 
-    /* Mediana pura de 3 amostras: filtra ecos isolados sem congelar a distancia */
     ultima_valida = mediana_de_tres(hist_leituras[0], hist_leituras[1], hist_leituras[2]);
     return ultima_valida;
 }
