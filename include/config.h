@@ -29,14 +29,15 @@
 #define DISTANCIA_MAX_CM    36.0f
 
 /* =========================================================================
- * Parametros Calibrados do PID (Ventoinha 2 Pinos)
+ * Parametros Calibrados do PID + Feedforward no Ponto de Equilibrio
  * ========================================================================= */
 #define PID_SETPOINT_CM     15.0f   /* Referencia no meio do tunel */
-#define PID_KP              2.50f   /* Vence rapidamente a zona morta inicial */
-#define PID_KI              0.25f   /* Sustenta a bolinha nos 15 cm */
-#define PID_KD              0.85f   /* Amortece a chegada no alvo */
+#define PID_PWM_BASE        50.0f   /* Proximo ao PWM real de flutuacao (~52-54%) */
+#define PID_KP              1.40f
+#define PID_KI              0.15f
+#define PID_KD              1.15f
 
-#define LOOP_DT_MS          25U     /* 40 Hz: leitura e atuacao rapidas */
+#define LOOP_DT_MS          25U     /* 40 Hz */
 #define LOOP_DT_SEGUNDOS    0.025f
 
 #endif /* CONFIG_H */

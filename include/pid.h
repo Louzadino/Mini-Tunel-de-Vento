@@ -1,14 +1,19 @@
 #ifndef PID_H
 #define PID_H
 
+#include <stdint.h>
+
 typedef struct {
     float kp;
     float ki;
     float kd;
 
+    float pwm_base;
     float setpoint;
     float integral;
-    float erro_anterior;
+    float medida_anterior;
+    float derivada_filtrada;
+    uint8_t primeira_execucao;
 
     float saida_min;
     float saida_max;

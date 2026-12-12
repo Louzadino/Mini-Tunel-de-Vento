@@ -1,7 +1,12 @@
+#include "config.h"
 #include "pid.h"
 
-#define INTEGRAL_SAIDA_MAX  60.0f
-#define INTEGRAL_SAIDA_MIN  0.0f
+/* Com pwm_base em 50%, o termo I atua apenas no ajuste fino de +-15% */
+#define INTEGRAL_SAIDA_MAX      15.0f
+#define INTEGRAL_SAIDA_MIN     -15.0f
+
+/* Suaviza variacoes de milimetros no calculo derivativo */
+#define DERIVADA_FILTRO_ALFA    0.30f
 
 void pid_inicializar(PID_Controlador *pid, float kp, float ki, float kd,
                      float setpoint, float min_out, float max_out) {
@@ -9,15 +14,23 @@ void pid_inicializar(PID_Controlador *pid, float kp, float ki, float kd,
     pid->ki = ki;
     pid->kd = kd;
 
+    pid->pwm_base = PID_PWM_BASE;
     pid->setpoint = setpoint;
     pid->integral = 0.0f;
-    pid->erro_anterior = 0.0f;
+    pid->medida_anterior = setpoint;
+    pid->derivada_filtrada = 0.0f;
+    pid->primeira_execucao = 1;
 
     pid->saida_min = min_out;
     pid->saida_max = max_out;
 }
 
 float pid_calcular(PID_Controlador *pid, float medida, float dt_segundos) {
+    if (pid->primeira_execucao) {
+        pid->medida_anterior = medida;
+        pid->primeira_execucao = 0;
+    }
+
     float erro = medida - pid->setpoint;
 
     /* 1. Proporcional */
@@ -35,12 +48,14 @@ float pid_calcular(PID_Controlador *pid, float medida, float dt_segundos) {
         if (pid->ki > 0.0f) pid->integral = I / pid->ki;
     }
 
-    /* 3. Derivativo */
-    float derivada = (erro - pid->erro_anterior) / dt_segundos;
-    float D = pid->kd * derivada;
+    /* 3. Derivativo filtrado na medida */
+    float derivada_bruta = (medida - pid->medida_anterior) / dt_segundos;
+    pid->derivada_filtrada = (DERIVADA_FILTRO_ALFA * derivada_bruta) +
+                             ((1.0f - DERIVADA_FILTRO_ALFA) * pid->derivada_filtrada);
+    float D = pid->kd * pid->derivada_filtrada;
 
-    /* 4. Soma e saturacao final */
-    float saida = P + I + D;
+    /* 4. Soma com feedforward de base e saturacao */
+    float saida = pid->pwm_base + P + I + D;
 
     if (saida > pid->saida_max) {
         saida = pid->saida_max;
@@ -48,7 +63,7 @@ float pid_calcular(PID_Controlador *pid, float medida, float dt_segundos) {
         saida = pid->saida_min;
     }
 
-    pid->erro_anterior = erro;
+    pid->medida_anterior = medida;
 
     return saida;
 }

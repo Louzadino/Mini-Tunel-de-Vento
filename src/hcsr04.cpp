@@ -6,6 +6,7 @@
 static float hist_leituras[3] = {15.0f, 15.0f, 15.0f};
 static uint8_t indice_hist = 0;
 static float ultima_valida = 15.0f;
+static uint8_t inicializado = 0;
 
 static float mediana_de_tres(float a, float b, float c) {
     if ((a <= b && b <= c) || (c <= b && b <= a)) return b;
@@ -44,13 +45,27 @@ static float hcsr04_disparo_unico_cm(void) {
 float hcsr04_ler_cm(void) {
     float leitura = hcsr04_disparo_unico_cm();
 
-    if (leitura < DISTANCIA_MIN_CM || leitura > DISTANCIA_MAX_CM) {
+    if (leitura < 0.0f || leitura > DISTANCIA_MAX_CM) {
+        return ultima_valida;
+    }
+
+    if (leitura < DISTANCIA_MIN_CM) {
+        leitura = DISTANCIA_MIN_CM;
+    }
+
+    if (!inicializado) {
+        hist_leituras[0] = leitura;
+        hist_leituras[1] = leitura;
+        hist_leituras[2] = leitura;
+        ultima_valida = leitura;
+        inicializado = 1;
         return ultima_valida;
     }
 
     hist_leituras[indice_hist] = leitura;
     indice_hist = (indice_hist + 1U) % 3U;
 
+    /* Mediana pura de 3 amostras: filtra ecos isolados sem congelar a distancia */
     ultima_valida = mediana_de_tres(hist_leituras[0], hist_leituras[1], hist_leituras[2]);
     return ultima_valida;
 }
