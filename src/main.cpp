@@ -4,12 +4,15 @@
 #include "fan.h"
 #include "pid.h"
 #include "servo.h"
-#include "i2c.h"
-#include "lcd_i2c.h"
+#include "lcd.h"
 #include "encoder.h"
 #include <avr/interrupt.h>
 #include <util/delay.h>
 #include <stdint.h>
+
+#ifndef LCD_DIVISOR_CICLOS
+#define LCD_DIVISOR_CICLOS      4U      /* Atualiza o LCD a cada 100 ms (4 * 25 ms) */
+#endif
 
 static void botoes_init(void) {
     BTN_DDR &= ~((1 << BTN_ESQ_PIN) | (1 << BTN_DIR_PIN));
@@ -32,21 +35,21 @@ static Servo_Direcao botoes_ler_direcao(void) {
 int main(void) {
     PID_Controlador pid;
     uint8_t contador_lcd = 0;
+    float erro_atual = 0.0f;
 
     uart_init();
     hcsr04_init();
     fan_init();
     servo_init();
     botoes_init();
+    lcd_init();
 
-    inicializar_i2c();
-    LCD_Config();
     encoder_init(PID_KP, PID_KI, PID_KD);
-
     pid_inicializar(&pid, PID_KP, PID_KI, PID_KD, PID_SETPOINT_CM, 0.0f, 100.0f);
 
-    /* Exibe os ganhos iniciais no LCD logo ao ligar */
-    imprime_pid(pid.kp, pid.ki, pid.kd, encoder_obter_selecionado(), encoder_esta_editando());
+    /* Exibe os ganhos iniciais e o erro no LCD logo ao ligar */
+    imprime_pid(pid.kp, pid.ki, pid.kd, erro_atual,
+                encoder_obter_selecionado(), encoder_esta_editando());
 
     /* Habilita interrupcoes globais para o encoder rotativo */
     sei();
@@ -65,7 +68,7 @@ int main(void) {
         /* 2. Atualiza display LCD a cada 100 ms (4 * 25 ms) */
         if (++contador_lcd >= LCD_DIVISOR_CICLOS) {
             contador_lcd = 0;
-            imprime_pid(pid.kp, pid.ki, pid.kd,
+            imprime_pid(pid.kp, pid.ki, pid.kd, erro_atual,
                         encoder_obter_selecionado(),
                         encoder_esta_editando());
         }
@@ -78,6 +81,8 @@ int main(void) {
         float distancia_cm = hcsr04_ler_cm();
 
         if (distancia_cm > 0.0f && distancia_cm < 100.0f) {
+            erro_atual = distancia_cm - pid.setpoint;
+
             float pwm_calculado = pid_calcular(&pid, distancia_cm, LOOP_DT_SEGUNDOS);
             fan_definir_velocidade((uint8_t)pwm_calculado);
 

@@ -8,13 +8,14 @@
 #include <avr/io.h>
 
 /* =========================================================================
- * Mapeamento de Pinos - Ventoinha 2 Pinos (Ponte H L298N)
+ * Mapeamento de Pinos - Ventoinha 4 Pinos PWM (25 kHz no Timer2)
  * ========================================================================= */
-#define FAN_DDR                 DDRD
-#define FAN_PORT                PORTD
-#define FAN_IN1_PIN             PD2     /* Pino Digital 2 */
-#define FAN_IN2_PIN             PD4     /* Pino Digital 4 */
-#define FAN_ENA_PIN             PD6     /* Pino Digital 6 (OC0A - PWM Timer0) */
+#define FAN_PWM_DDR             DDRD
+#define FAN_PWM_PIN             PD3     /* Pino Digital 3 (OC2B - PWM 25 kHz) */
+#define FAN_PWR_DDR             DDRD
+#define FAN_PWR_PORT            PORTD
+#define FAN_PWR_PIN             PD2     /* Pino Digital 2 (Gate do MOSFET de corte 12V) */
+#define TIMER2_TOP_25KHZ        79U     /* 16 MHz / (8 * (79 + 1)) = 25,0 kHz */
 
 /* =========================================================================
  * Mapeamento de Pinos - Sensor Ultrassonico (HC-SR04)
@@ -41,7 +42,7 @@
 #define BTN_DDR                 DDRD
 #define BTN_PORT                PORTD
 #define BTN_PIN_REG             PIND
-#define BTN_ESQ_PIN             PD3     /* Pino Digital 3 (pull-up interno) */
+#define BTN_ESQ_PIN             PD4     /* Pino Digital 4 (pull-up interno) */
 #define BTN_DIR_PIN             PD5     /* Pino Digital 5 (pull-up interno) */
 
 /* =========================================================================
@@ -55,13 +56,40 @@
 #define ENC_SW_PIN              PC2     /* Pino Analogico A2 (Botao SEL/EDIT) */
 
 /* =========================================================================
- * Parametros Calibrados do PID para o Angulo Inclinado
+ * Mapeamento de Pinos - Display LCD 16x2 (Modo Paralelo 4 Bits)
+ * ========================================================================= */
+#define LCD_RS_DDR              DDRD
+#define LCD_RS_PORT             PORTD
+#define LCD_RS_PIN              PD6     /* Pino Digital 6 */
+
+#define LCD_E_DDR               DDRD
+#define LCD_E_PORT              PORTD
+#define LCD_E_PIN               PD7     /* Pino Digital 7 */
+
+#define LCD_D4_DDR              DDRB
+#define LCD_D4_PORT             PORTB
+#define LCD_D4_PIN              PB3     /* Pino Digital 11 */
+
+#define LCD_D5_DDR              DDRB
+#define LCD_D5_PORT             PORTB
+#define LCD_D5_PIN              PB4     /* Pino Digital 12 */
+
+#define LCD_D6_DDR              DDRB
+#define LCD_D6_PORT             PORTB
+#define LCD_D6_PIN              PB5     /* Pino Digital 13 */
+
+#define LCD_D7_DDR              DDRC
+#define LCD_D7_PORT             PORTC
+#define LCD_D7_PIN              PC5     /* Pino Analogico A5 (GPIO digital) */
+
+/* =========================================================================
+ * Parametros Calibrados do PID para Ventoinha 4 Pinos
  * ========================================================================= */
 #define PID_SETPOINT_CM         15.0f   /* Referencia no meio do tunel */
-#define PID_PWM_BASE            68.0f   /* Equilibrio medido proximo a 17 cm */
-#define PID_KP                  1.40f
-#define PID_KI                  0.25f
-#define PID_KD                  1.15f
+#define PID_PWM_BASE            34.0f   /* Potencia base de sustentacao */
+#define PID_KP                  2.20f
+#define PID_KI                  0.45f
+#define PID_KD                  1.10f
 
 #define LOOP_DT_MS              25U     /* 40 Hz */
 #define LOOP_DT_SEGUNDOS        0.025f
