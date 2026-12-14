@@ -3,115 +3,160 @@
 #include <avr/io.h>
 #include <avr/interrupt.h>
 
-#define PASSO_PID           0.05f
-#define DEBOUNCE_CICLOS     8U      /* 8 * 25 ms = 200 ms */
+/* Passos de ajuste ao girar o encoder no modo edicao (*) */
+#define PASSO_KP                0.10f
+#define PASSO_KI                0.05f
+#define PASSO_KD                0.05f
 
-static volatile int8_t delta_encoder = 0;
-static volatile uint8_t clk_anterior = 1;
+#define KP_MAX                  50.0f
+#define KI_MAX                  20.0f
+#define KD_MAX                  20.0f
 
-static float enc_kp = PID_KP;
-static float enc_ki = PID_KI;
-static float enc_kd = PID_KD;
+#define BTN_DEBOUNCE_CICLOS     8U      /* 8 * 25 ms = 200 ms de trava anti-repique */
 
-static ParametroPID param_selecionado = PARAM_KP;
-static uint8_t modo_edicao = 0;
+/* Tabela de decodificacao em quadratura (Gray code) */
+static const int8_t tabela_quadratura[16] = {
+     0, -1,  1,  0,
+     1,  0,  0, -1,
+    -1,  0,  0,  1,
+     0,  1, -1,  0
+};
+
+static volatile uint8_t estado_ab_anterior = 0;
+static volatile int8_t acumulador_pulso = 0;
+static volatile int8_t passos_pendentes = 0;
+
+static float kp_atual = 0.0f;
+static float ki_atual = 0.0f;
+static float kd_atual = 0.0f;
+
+static uint8_t selecionado = 0;         /* 0 = Kp, 1 = Ki, 2 = Kd */
+static uint8_t editando = 0;            /* 0 = seleciona constante (>), 1 = edita valor (*) */
+
+static uint8_t btn_estava_pressionado = 0;
+static uint8_t btn_cooldown = 0;
+
+ISR(PCINT1_vect) {
+    uint8_t leitura = ENC_PIN_REG;
+    uint8_t clk = (leitura >> ENC_CLK_PIN) & 0x01U;
+    uint8_t dt  = (leitura >> ENC_DT_PIN)  & 0x01U;
+    uint8_t estado_ab = (uint8_t)((clk << 1) | dt);
+
+    uint8_t indice = (uint8_t)((estado_ab_anterior << 2) | estado_ab);
+    int8_t delta = tabela_quadratura[indice];
+    estado_ab_anterior = estado_ab;
+
+    if (delta != 0) {
+        acumulador_pulso += delta;
+        if (acumulador_pulso >= 4) {
+            passos_pendentes++;
+            acumulador_pulso = 0;
+        } else if (acumulador_pulso <= -4) {
+            passos_pendentes--;
+            acumulador_pulso = 0;
+        }
+    }
+}
+
+static float limitar_float(float valor, float minimo, float maximo) {
+    if (valor < minimo) return minimo;
+    if (valor > maximo) return maximo;
+    return valor;
+}
 
 void encoder_init(float kp_inicial, float ki_inicial, float kd_inicial) {
-    enc_kp = kp_inicial;
-    enc_ki = ki_inicial;
-    enc_kd = kd_inicial;
+    kp_atual = kp_inicial;
+    ki_atual = ki_inicial;
+    kd_atual = kd_inicial;
 
-    /* Configura A0 (CLK), A1 (DT) e A2 (SW) como entrada com pull-up interno */
+    selecionado = 0;
+    editando = 0;
+    btn_estava_pressionado = 0;
+    btn_cooldown = 0;
+
+    /* Configura CLK (A0), DT (A1) e SW (A2) como ENTRADAS com pull-up interno */
     ENC_DDR &= ~((1 << ENC_CLK_PIN) | (1 << ENC_DT_PIN) | (1 << ENC_SW_PIN));
     ENC_PORT |= (1 << ENC_CLK_PIN) | (1 << ENC_DT_PIN) | (1 << ENC_SW_PIN);
 
-    clk_anterior = (ENC_PIN_REG & (1 << ENC_CLK_PIN)) ? 1U : 0U;
+    uint8_t leitura = ENC_PIN_REG;
+    uint8_t clk = (leitura >> ENC_CLK_PIN) & 0x01U;
+    uint8_t dt  = (leitura >> ENC_DT_PIN)  & 0x01U;
+    estado_ab_anterior = (uint8_t)((clk << 1) | dt);
+    acumulador_pulso = 0;
+    passos_pendentes = 0;
 
-    /* Habilita interrupcao PCINT1 apenas no pino CLK (A0 / PCINT8) */
+    /* Habilita PCINT apenas para CLK (PCINT8) e DT (PCINT9) */
     PCICR |= (1 << PCIE1);
-    PCMSK1 |= (1 << PCINT8);
-}
-
-ISR(PCINT1_vect) {
-    uint8_t clk_atual = (ENC_PIN_REG & (1 << ENC_CLK_PIN)) ? 1U : 0U;
-
-    /* Detecta borda de descida do CLK (equivalente ao INT0 ISC01=1 do codigo original) */
-    if (!clk_atual && clk_anterior) {
-        if (ENC_PIN_REG & (1 << ENC_DT_PIN)) {
-            delta_encoder++;
-        } else {
-            delta_encoder--;
-        }
-    }
-    clk_anterior = clk_atual;
-}
-
-static void atualizar_valor_parametro(ParametroPID param, float delta) {
-    if (param == PARAM_KP) {
-        enc_kp += delta;
-        if (enc_kp < 0.0f) enc_kp = 0.0f;
-    } else if (param == PARAM_KI) {
-        enc_ki += delta;
-        if (enc_ki < 0.0f) enc_ki = 0.0f;
-    } else if (param == PARAM_KD) {
-        enc_kd += delta;
-        if (enc_kd < 0.0f) enc_kd = 0.0f;
-    }
+    PCMSK1 |= (1 << PCINT8) | (1 << PCINT9);
+    PCMSK1 &= ~(1 << PCINT10);
 }
 
 uint8_t encoder_processar(void) {
-    static uint8_t botao_anterior = 0;
-    static uint8_t cooldown_botao = 0;
     uint8_t ganhos_alterados = 0;
 
-    if (cooldown_botao > 0U) {
-        cooldown_botao--;
-    }
+    /* 1. Leitura imediata de borda do botao SW (ativo em nivel baixo) */
+    if (btn_cooldown > 0U) {
+        btn_cooldown--;
+    } else {
+        uint8_t btn_pressionado = !(ENC_PIN_REG & (1 << ENC_SW_PIN)) ? 1U : 0U;
 
-    /* 1. Consome passos acumulados pela ISR de forma atomica */
-    uint8_t sreg = SREG;
-    cli();
-    int8_t passo_lido = delta_encoder;
-    delta_encoder = 0;
-    SREG = sreg;
-
-    if (passo_lido != 0) {
-        if (!modo_edicao) {
-            int8_t prox = (int8_t)param_selecionado + passo_lido;
-            while (prox < 0) {
-                prox += 3;
-            }
-            while (prox > (int8_t)PARAM_KD) {
-                prox -= 3;
-            }
-            param_selecionado = (ParametroPID)prox;
-        } else {
-            atualizar_valor_parametro(param_selecionado, (float)passo_lido * PASSO_PID);
-            ganhos_alterados = 1;
+        if (btn_pressionado && !btn_estava_pressionado) {
+            editando = editando ? 0U : 1U;
+            btn_estava_pressionado = 1U;
+            btn_cooldown = BTN_DEBOUNCE_CICLOS;
+        } else if (!btn_pressionado && btn_estava_pressionado) {
+            btn_estava_pressionado = 0U;
+            btn_cooldown = BTN_DEBOUNCE_CICLOS;
         }
     }
 
-    /* 2. Borda de descida nao-bloqueante no botao SW (A2) para alternar SEL / EDIT */
-    uint8_t botao_atual = !(ENC_PIN_REG & (1 << ENC_SW_PIN));
-    if (botao_atual && !botao_anterior && (cooldown_botao == 0U)) {
-        modo_edicao = !modo_edicao;
-        cooldown_botao = DEBOUNCE_CICLOS;
+    /* 2. Coleta atomica dos passos acumulados na interrupcao */
+    uint8_t sreg = SREG;
+    cli();
+    int8_t passos = passos_pendentes;
+    passos_pendentes = 0;
+    SREG = sreg;
+
+    if (passos == 0) {
+        return 0;
     }
-    botao_anterior = botao_atual;
+
+    /* 3. Aplica o giro conforme o modo ativo */
+    if (!editando) {
+        /* Modo selecao: move o cursor '>' entre P (0), I (1) e D (2) */
+        if (passos > 0) {
+            selecionado = (uint8_t)((selecionado + 1U) % 3U);
+        } else {
+            selecionado = (uint8_t)((selecionado + 2U) % 3U);
+        }
+    } else {
+        /* Modo edicao: incrementa ou decrementa a constante selecionada */
+        if (selecionado == 0U) {
+            kp_atual = limitar_float(kp_atual + (PASSO_KP * (float)passos), 0.0f, KP_MAX);
+        } else if (selecionado == 1U) {
+            ki_atual = limitar_float(ki_atual + (PASSO_KI * (float)passos), 0.0f, KI_MAX);
+        } else {
+            kd_atual = limitar_float(kd_atual + (PASSO_KD * (float)passos), 0.0f, KD_MAX);
+        }
+        ganhos_alterados = 1;
+    }
 
     return ganhos_alterados;
 }
 
 void ler_ganhos_seguros(float *kp, float *ki, float *kd) {
-    *kp = enc_kp;
-    *ki = enc_ki;
-    *kd = enc_kd;
+    uint8_t sreg = SREG;
+    cli();
+    *kp = kp_atual;
+    *ki = ki_atual;
+    *kd = kd_atual;
+    SREG = sreg;
 }
 
-ParametroPID encoder_obter_selecionado(void) {
-    return param_selecionado;
+uint8_t encoder_obter_selecionado(void) {
+    return selecionado;
 }
 
 uint8_t encoder_esta_editando(void) {
-    return modo_edicao;
+    return editando;
 }

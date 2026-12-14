@@ -1,12 +1,13 @@
 #include "config.h"
 #include "pid.h"
 
-/* Com pwm_base em 50%, o termo I atua apenas no ajuste fino de +-15% */
-#define INTEGRAL_SAIDA_MAX      15.0f
-#define INTEGRAL_SAIDA_MIN     -15.0f
+/* Limita a atuacao integral ao ajuste fino de +-10% */
+#define INTEGRAL_SAIDA_MAX      10.0f
+#define INTEGRAL_SAIDA_MIN     -10.0f
+#define ZONA_INTEGRACAO_CM      6.0f
 
 /* Suaviza variacoes de milimetros no calculo derivativo */
-#define DERIVADA_FILTRO_ALFA    0.30f
+#define DERIVADA_FILTRO_ALFA    0.35f
 
 void pid_inicializar(PID_Controlador *pid, float kp, float ki, float kd,
                      float setpoint, float min_out, float max_out) {
@@ -36,8 +37,11 @@ float pid_calcular(PID_Controlador *pid, float medida, float dt_segundos) {
     /* 1. Proporcional */
     float P = pid->kp * erro;
 
-    /* 2. Integral com Anti-Windup */
-    pid->integral += erro * dt_segundos;
+    /* 2. Integral condicional (acumula apenas perto do centro do tunel) */
+    if (erro > -ZONA_INTEGRACAO_CM && erro < ZONA_INTEGRACAO_CM) {
+        pid->integral += erro * dt_segundos;
+    }
+
     float I = pid->ki * pid->integral;
 
     if (I > INTEGRAL_SAIDA_MAX) {
@@ -48,7 +52,7 @@ float pid_calcular(PID_Controlador *pid, float medida, float dt_segundos) {
         if (pid->ki > 0.0f) pid->integral = I / pid->ki;
     }
 
-    /* 3. Derivativo filtrado na medida */
+    /* 3. Derivativo filtrado na medida (atua como freio aerodinamico) */
     float derivada_bruta = (medida - pid->medida_anterior) / dt_segundos;
     pid->derivada_filtrada = (DERIVADA_FILTRO_ALFA * derivada_bruta) +
                              ((1.0f - DERIVADA_FILTRO_ALFA) * pid->derivada_filtrada);

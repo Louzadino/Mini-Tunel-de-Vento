@@ -45,7 +45,7 @@ int main(void) {
     lcd_init();
 
     encoder_init(PID_KP, PID_KI, PID_KD);
-    pid_inicializar(&pid, PID_KP, PID_KI, PID_KD, PID_SETPOINT_CM, 0.0f, 100.0f);
+    pid_inicializar(&pid, PID_KP, PID_KI, PID_KD, PID_SETPOINT_CM, PID_SAIDA_MIN, PID_SAIDA_MAX);
 
     /* Exibe os ganhos iniciais e o erro no LCD logo ao ligar */
     imprime_pid(pid.kp, pid.ki, pid.kd, erro_atual,
