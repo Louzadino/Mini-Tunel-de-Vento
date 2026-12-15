@@ -24,4 +24,8 @@ void pid_inicializar(PID_Controlador *pid, float kp, float ki, float kd,
 
 float pid_calcular(PID_Controlador *pid, float medida, float dt_segundos);
 
+float pid_get_termo_P(void);
+float pid_get_termo_I(void);
+float pid_get_termo_D(void);
+
 #endif /* PID_H */

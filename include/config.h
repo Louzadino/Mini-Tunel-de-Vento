@@ -98,4 +98,10 @@
 #define LOOP_DT_SEGUNDOS        0.025f
 #define LCD_DIVISOR_CICLOS      4U      /* Atualiza LCD a cada 100 ms (10 Hz) */
 
+/* =========================================================================
+ * Configuracao da Telemetria UART (USART0 -> ESP32 / Node-RED)
+ * ========================================================================= */
+#define TELEMETRIA_BAUD             9600UL
+#define TELEMETRIA_DIVISOR_CICLOS   8U      /* 8 * 25 ms = 200 ms (5 Hz) */
+
 #endif /* CONFIG_H */

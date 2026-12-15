@@ -10,6 +10,11 @@
 #define DERIVADA_FILTRO_ALFA    0.12f
 #define DERIVADA_MAX_CM_S       50.0f
 
+/* Ultimos termos calculados para leitura pela telemetria */
+static float ultimo_termo_P = 0.0f;
+static float ultimo_termo_I = 0.0f;
+static float ultimo_termo_D = 0.0f;
+
 void pid_inicializar(PID_Controlador *pid, float kp, float ki, float kd,
                      float setpoint, float min_out, float max_out) {
     pid->kp = kp;
@@ -25,6 +30,10 @@ void pid_inicializar(PID_Controlador *pid, float kp, float ki, float kd,
 
     pid->saida_min = min_out;
     pid->saida_max = max_out;
+
+    ultimo_termo_P = 0.0f;
+    ultimo_termo_I = 0.0f;
+    ultimo_termo_D = 0.0f;
 }
 
 float pid_calcular(PID_Controlador *pid, float medida, float dt_segundos) {
@@ -65,6 +74,11 @@ float pid_calcular(PID_Controlador *pid, float medida, float dt_segundos) {
                              ((1.0f - DERIVADA_FILTRO_ALFA) * pid->derivada_filtrada);
     float D = pid->kd * pid->derivada_filtrada;
 
+    /* Salva os termos finais deste ciclo para o envio JSON */
+    ultimo_termo_P = P;
+    ultimo_termo_I = I;
+    ultimo_termo_D = D;
+
     /* 4. Soma com feedforward de base e saturacao */
     float saida = pid->pwm_base + P + I + D;
 
@@ -78,3 +92,7 @@ float pid_calcular(PID_Controlador *pid, float medida, float dt_segundos) {
 
     return saida;
 }
+
+float pid_get_termo_P(void) { return ultimo_termo_P; }
+float pid_get_termo_I(void) { return ultimo_termo_I; }
+float pid_get_termo_D(void) { return ultimo_termo_D; }

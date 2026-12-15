@@ -1,5 +1,5 @@
 #include "config.h"
-#include "uart.h"
+#include "telemetria.h"
 #include "hcsr04.h"
 #include "fan.h"
 #include "pid.h"
@@ -11,7 +11,11 @@
 #include <stdint.h>
 
 #ifndef LCD_DIVISOR_CICLOS
-#define LCD_DIVISOR_CICLOS      4U      /* Atualiza o LCD a cada 100 ms (4 * 25 ms) */
+#define LCD_DIVISOR_CICLOS          4U      /* 100 ms (4 * 25 ms) */
+#endif
+
+#ifndef TELEMETRIA_DIVISOR_CICLOS
+#define TELEMETRIA_DIVISOR_CICLOS   8U      /* 200 ms (8 * 25 ms = 5 Hz) */
 #endif
 
 static void botoes_init(void) {
@@ -35,9 +39,10 @@ static Servo_Direcao botoes_ler_direcao(void) {
 int main(void) {
     PID_Controlador pid;
     uint8_t contador_lcd = 0;
+    uint8_t contador_telemetria = 0;
     float erro_atual = 0.0f;
 
-    uart_init();
+    telemetria_init();
     hcsr04_init();
     fan_init();
     servo_init();
@@ -51,10 +56,8 @@ int main(void) {
     imprime_pid(pid.kp, pid.ki, pid.kd, erro_atual,
                 encoder_obter_selecionado(), encoder_esta_editando());
 
-    /* Habilita interrupcoes globais para o encoder rotativo */
+    /* Habilita interrupcoes globais (encoder rotativo + ISR da UART) */
     sei();
-
-    uart_enviar_texto("Dist(cm) | Alvo(cm) | PWM(%) | Kp   | Ki   | Kd   | Servo\r\n");
 
     while (1) {
         /* 1. Processa navegacao/edicao de Kp, Ki, Kd pelo encoder */
@@ -77,7 +80,7 @@ int main(void) {
         Servo_Direcao dir_servo = botoes_ler_direcao();
         servo_mover(dir_servo);
 
-        /* 4. Controle PID da bolinha */
+        /* 4. Controle PID da bolinha e envio da telemetria JSON */
         float distancia_cm = hcsr04_ler_cm();
 
         if (distancia_cm > 0.0f && distancia_cm < 100.0f) {
@@ -86,25 +89,18 @@ int main(void) {
             float pwm_calculado = pid_calcular(&pid, distancia_cm, LOOP_DT_SEGUNDOS);
             fan_definir_velocidade((uint8_t)pwm_calculado);
 
-            uart_enviar_float(distancia_cm);
-            uart_enviar_texto("    | ");
-            uart_enviar_float(pid.setpoint);
-            uart_enviar_texto("    | ");
-            uart_enviar_float(pwm_calculado);
-            uart_enviar_texto("  | ");
-            uart_enviar_float(pid.kp);
-            uart_enviar_texto(" | ");
-            uart_enviar_float(pid.ki);
-            uart_enviar_texto(" | ");
-            uart_enviar_float(pid.kd);
-            uart_enviar_texto(" | ");
-
-            if (dir_servo == SERVO_ESQUERDA) {
-                uart_enviar_texto("ESQ\r\n");
-            } else if (dir_servo == SERVO_DIREITA) {
-                uart_enviar_texto("DIR\r\n");
-            } else {
-                uart_enviar_texto("PAR\r\n");
+            if (++contador_telemetria >= TELEMETRIA_DIVISOR_CICLOS) {
+                contador_telemetria = 0;
+                telemetria_enviar(
+                    distancia_cm,
+                    erro_atual,
+                    pid_get_termo_P(),
+                    pid_get_termo_I(),
+                    pid_get_termo_D(),
+                    pid.kp,
+                    pid.ki,
+                    pid.kd
+                );
             }
         }
 
