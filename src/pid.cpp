@@ -1,13 +1,14 @@
 #include "config.h"
 #include "pid.h"
 
-/* Limita a atuacao integral ao ajuste fino de +-10% */
-#define INTEGRAL_SAIDA_MAX      10.0f
-#define INTEGRAL_SAIDA_MIN     -10.0f
-#define ZONA_INTEGRACAO_CM      6.0f
+/* Limita a atuacao integral ao ajuste fino de +-12% */
+#define INTEGRAL_SAIDA_MAX      12.0f
+#define INTEGRAL_SAIDA_MIN     -12.0f
+#define ZONA_INTEGRACAO_CM      12.0f
 
-/* Suaviza variacoes de milimetros no calculo derivativo */
-#define DERIVADA_FILTRO_ALFA    0.35f
+/* Filtro e teto fisico de velocidade para evitar picos por eco do ultrassom */
+#define DERIVADA_FILTRO_ALFA    0.12f
+#define DERIVADA_MAX_CM_S       50.0f
 
 void pid_inicializar(PID_Controlador *pid, float kp, float ki, float kd,
                      float setpoint, float min_out, float max_out) {
@@ -37,7 +38,7 @@ float pid_calcular(PID_Controlador *pid, float medida, float dt_segundos) {
     /* 1. Proporcional */
     float P = pid->kp * erro;
 
-    /* 2. Integral condicional (acumula apenas perto do centro do tunel) */
+    /* 2. Integral com Anti-Windup */
     if (erro > -ZONA_INTEGRACAO_CM && erro < ZONA_INTEGRACAO_CM) {
         pid->integral += erro * dt_segundos;
     }
@@ -52,8 +53,14 @@ float pid_calcular(PID_Controlador *pid, float medida, float dt_segundos) {
         if (pid->ki > 0.0f) pid->integral = I / pid->ki;
     }
 
-    /* 3. Derivativo filtrado na medida (atua como freio aerodinamico) */
+    /* 3. Derivativo filtrado e limitado contra saltos de eco do HC-SR04 */
     float derivada_bruta = (medida - pid->medida_anterior) / dt_segundos;
+    if (derivada_bruta > DERIVADA_MAX_CM_S) {
+        derivada_bruta = DERIVADA_MAX_CM_S;
+    } else if (derivada_bruta < -DERIVADA_MAX_CM_S) {
+        derivada_bruta = -DERIVADA_MAX_CM_S;
+    }
+
     pid->derivada_filtrada = (DERIVADA_FILTRO_ALFA * derivada_bruta) +
                              ((1.0f - DERIVADA_FILTRO_ALFA) * pid->derivada_filtrada);
     float D = pid->kd * pid->derivada_filtrada;

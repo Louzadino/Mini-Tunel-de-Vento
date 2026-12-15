@@ -83,16 +83,16 @@
 #define LCD_D7_PIN              PC5     /* Pino Analogico A5 (GPIO digital) */
 
 /* =========================================================================
- * Parametros Calibrados do PID para Rampa Inclinada (Ventoinha 4 Pinos)
+ * Parametros Calibrados do PID (Ventoinha 4 Pinos - Angulo Atual)
  * ========================================================================= */
 #define PID_SETPOINT_CM         15.0f   /* Referencia no meio do tunel */
-#define PID_PWM_BASE            22.0f   /* Sustentacao base para o angulo inclinado */
-#define PID_SAIDA_MIN           35.0f   /* Mantem o rotor girando sem atraso de partida */
-#define PID_SAIDA_MAX           100.0f
+#define PID_PWM_BASE            37.0f   /* Ponto de partida abaixo de 39.6% */
+#define PID_SAIDA_MIN           15.0f   /* Permite reduzir fluxo para a bolinha descer */
+#define PID_SAIDA_MAX           85.0f   /* Limita o impulso na subida */
 
-#define PID_KP                  1.30f
-#define PID_KI                  0.20f
-#define PID_KD                  1.45f
+#define PID_KP                  1.20f   /* Forca suficiente para trazer ao centro */
+#define PID_KI                  0.00f   /* Manter zerado ate estabilizar no meio */
+#define PID_KD                  0.90f   /* Amortecimento sem disparar com jitter de 0.8 cm */
 
 #define LOOP_DT_MS              25U     /* 40 Hz */
 #define LOOP_DT_SEGUNDOS        0.025f
