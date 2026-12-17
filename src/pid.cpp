@@ -44,10 +44,10 @@ float pid_calcular(PID_Controlador *pid, float medida, float dt_segundos) {
 
     float erro = medida - pid->setpoint;
 
-    /* 1. Proporcional */
+    /* Proporcional */
     float P = pid->kp * erro;
 
-    /* 2. Integral com Anti-Windup */
+    /* Integral com Anti-Windup */
     if (erro > -ZONA_INTEGRACAO_CM && erro < ZONA_INTEGRACAO_CM) {
         pid->integral += erro * dt_segundos;
     }
@@ -62,7 +62,7 @@ float pid_calcular(PID_Controlador *pid, float medida, float dt_segundos) {
         if (pid->ki > 0.0f) pid->integral = I / pid->ki;
     }
 
-    /* 3. Derivativo filtrado e limitado contra saltos de eco do HC-SR04 */
+    /* Derivativo filtrado e limitado contra saltos de eco do HC-SR04 */
     float derivada_bruta = (medida - pid->medida_anterior) / dt_segundos;
     if (derivada_bruta > DERIVADA_MAX_CM_S) {
         derivada_bruta = DERIVADA_MAX_CM_S;
@@ -79,7 +79,7 @@ float pid_calcular(PID_Controlador *pid, float medida, float dt_segundos) {
     ultimo_termo_I = I;
     ultimo_termo_D = D;
 
-    /* 4. Soma com feedforward de base e saturacao */
+    /* Soma com feedforward de base e saturacao */
     float saida = pid->pwm_base + P + I + D;
 
     if (saida > pid->saida_max) {

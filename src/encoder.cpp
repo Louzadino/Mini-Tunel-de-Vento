@@ -12,9 +12,9 @@
 #define KI_MAX                  20.0f
 #define KD_MAX                  20.0f
 
-#define BTN_DEBOUNCE_CICLOS     8U      /* 8 * 25 ms = 200 ms de trava anti-repique */
+#define BTN_DEBOUNCE_CICLOS     8U      /* 8 * 25 ms = 200 ms de trava anti-debounce */
 
-/* Tabela de decodificacao em quadratura (Gray code) */
+/* Tabela de decodificacao em quadratura */
 static const int8_t tabela_quadratura[16] = {
      0, -1,  1,  0,
      1,  0,  0, -1,
@@ -94,7 +94,7 @@ void encoder_init(float kp_inicial, float ki_inicial, float kd_inicial) {
 uint8_t encoder_processar(void) {
     uint8_t ganhos_alterados = 0;
 
-    /* 1. Leitura imediata de borda do botao SW (ativo em nivel baixo) */
+    /* Leitura imediata de borda do botao SW (ativo em nivel baixo) */
     if (btn_cooldown > 0U) {
         btn_cooldown--;
     } else {
@@ -110,7 +110,7 @@ uint8_t encoder_processar(void) {
         }
     }
 
-    /* 2. Coleta atomica dos passos acumulados na interrupcao */
+    /* Coleta atomica dos passos acumulados na interrupcao */
     uint8_t sreg = SREG;
     cli();
     int8_t passos = passos_pendentes;
@@ -121,7 +121,7 @@ uint8_t encoder_processar(void) {
         return 0;
     }
 
-    /* 3. Aplica o giro conforme o modo ativo */
+    /* Aplica o giro conforme o modo ativo */
     if (!editando) {
         /* Modo selecao: move o cursor '>' entre P (0), I (1) e D (2) */
         if (passos > 0) {

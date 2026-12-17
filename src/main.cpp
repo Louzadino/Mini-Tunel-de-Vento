@@ -60,7 +60,7 @@ int main(void) {
     sei();
 
     while (1) {
-        /* 1. Processa navegacao/edicao de Kp, Ki, Kd pelo encoder */
+        /* Processa navegacao/edicao de Kp, Ki, Kd pelo encoder */
         if (encoder_processar()) {
             ler_ganhos_seguros(&pid.kp, &pid.ki, &pid.kd);
             if (pid.ki == 0.0f) {
@@ -68,7 +68,7 @@ int main(void) {
             }
         }
 
-        /* 2. Atualiza display LCD a cada 100 ms (4 * 25 ms) */
+        /* Atualiza display LCD a cada 100 ms (4 * 25 ms) */
         if (++contador_lcd >= LCD_DIVISOR_CICLOS) {
             contador_lcd = 0;
             imprime_pid(pid.kp, pid.ki, pid.kd, erro_atual,
@@ -76,11 +76,11 @@ int main(void) {
                         encoder_esta_editando());
         }
 
-        /* 3. Controle manual da inclinacao via push buttons */
+        /* Controle manual da inclinacao via push buttons */
         Servo_Direcao dir_servo = botoes_ler_direcao();
         servo_mover(dir_servo);
 
-        /* 4. Controle PID da bolinha e envio da telemetria JSON */
+        /* Controle PID da bolinha e envio da telemetria JSON */
         float distancia_cm = hcsr04_ler_cm();
 
         if (distancia_cm > 0.0f && distancia_cm < 100.0f) {
